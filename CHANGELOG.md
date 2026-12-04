@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 — 2026-12-04
+
+### New
+
+- **Dark scales.** Every scale has a dark counterpart, `{scale}-dark`
+  (`--kr-blue-dark-500`, `colors.blueDark`, `bg-blue-dark-500`), in every
+  format. The same step keeps the same role on a dark page: 50 is the
+  subtlest background and 900 the strongest text, and 600–900 pass AA on 50
+  in every scale, light or dark. Dark scales are derived from the light ones
+  in `build.mjs`, so editing `colors.json` updates both.
+- **Adaptive colors.** `colors.adaptive.css` has the same variable names as
+  `colors.css` and switches them to the dark scales with the system theme or
+  `data-theme="dark"`, so `var(--kr-blue-100)` is a subtle blue background in
+  both modes. `tailwind-adaptive.css` does the same for Tailwind v4 utilities.
+
+Nothing existing changed: light scales, `theme.css` and every 2.0 export are
+the same.
+
 ## 2.0.0 — 2026-09-02
 
 A ground-up rebuild. Every distributed file is now generated from a single

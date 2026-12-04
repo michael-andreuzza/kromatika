@@ -5,6 +5,8 @@
 //  2. Every shade sits exactly on its lightness curve (see color.mjs).
 //  3. `on` agrees with `contrast`, and every semantic theme pairing passes
 //     WCAG AA: 4.5:1 for text, 3:1 for status colours against the background.
+//     In every light and dark scale, 600–900 pass AA on 50, and
+//     colors.adaptive.css switches to the right dark values.
 //  4. CJS and ESM entry points expose the same data; package.json "files"
 //     all exist.
 
@@ -63,6 +65,31 @@ for (const [mode, block] of [["light", lightBlock], ["dark", darkBlock]]) {
   pair("muted-foreground", "muted", 4.5);
   pair("accent-foreground", "accent", 4.5);
   for (const k of ["accent", "success", "warning", "danger"]) pair(k, "background", 3);
+}
+
+// Light and dark scales alike: 600 and up are text colors on the 50 background.
+for (const [scale, shades] of Object.entries(colors)) {
+  if (typeof shades === "string") continue;
+  for (const step of ["600", "700", "800", "900"]) {
+    const r = contrast(shades[step], shades["50"]);
+    check(r >= 4.5, `${scale} ${step} on ${scale} 50 is ${r.toFixed(2)}:1, needs 4.5:1`);
+  }
+}
+for (const name of Object.keys(src)) {
+  const light = name.replace(/\s+(\w)/g, (_, c) => c.toUpperCase());
+  if (typeof src[name] !== "string") check(`${light}Dark` in colors, `${light} has no dark scale`);
+}
+
+// colors.adaptive.css: the light block matches colors.css, the dark block the dark scales.
+const adaptive = readFileSync(here("colors.adaptive.css"), "utf8");
+const [adaptiveLight, adaptiveDark] = adaptive.split("@media").map(vars);
+for (const [scale, shades] of Object.entries(colors)) {
+  if (typeof shades === "string" || scale.endsWith("Dark")) continue;
+  const kebab = scale.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+  for (const step of STEPS) {
+    check(adaptiveLight[`${kebab}-${step}`] === shades[step], `adaptive light --kr-${kebab}-${step}`);
+    check(adaptiveDark[`${kebab}-${step}`] === colors[`${scale}Dark`][step], `adaptive dark --kr-${kebab}-${step}`);
+  }
 }
 
 /* 4. entry points and package files */

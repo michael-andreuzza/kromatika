@@ -3,7 +3,8 @@
 # Kromatika
 
 An elegant color palette for user interfaces: 16 scales of 10 shades each
-(50–900), plus white and black. Ships in every format you're likely to
+(50–900), each with a matching dark scale, plus white and black. Ships in
+every format you're likely to
 need — CSS variables, SCSS, LESS, Stylus, YAML, JSON, JavaScript (CJS + ESM
 with types), Tailwind CSS v3 and v4, and W3C Design Tokens — with WCAG
 contrast data for every shade and a ready-made semantic light/dark theme.
@@ -37,6 +38,51 @@ Variables are `--kr-{scale}-{shade}`, e.g. `--kr-blue-berry-500`,
 fallbacks. On wide-gamut (P3) displays the vivid shades of fuchsia, orange
 and the greens render with more chroma than sRGB can hold; everywhere else
 it looks identical to `colors.css`.
+
+### Dark scales
+
+Every scale has a dark counterpart named `{scale}-dark`, built for dark
+interfaces the way Radix Colors does it: the same step keeps the same role.
+50 is the subtlest background and 900 the strongest text in both, so on a
+dark page `blue-dark-50` is a deep blue-gray surface and `blue-dark-900` a
+pale blue for text. In the chromatic scales 500 is the same solid color in
+both modes.
+
+```css
+@import "kromatika/colors.css";
+
+.dark .callout {
+  background: var(--kr-blue-dark-100);
+  border: 1px solid var(--kr-blue-dark-300);
+  color: var(--kr-blue-dark-900);
+}
+```
+
+The dark scales are in every format: `--kr-blue-dark-500`,
+`$kr-blue-dark-500`, `colors.blueDark[500]`, `bg-blue-dark-500` in Tailwind,
+and `blue-dark` in `tokens.json`.
+
+To have the colors switch on their own, import `colors.adaptive.css` instead
+of `colors.css`. It uses the same variable names, swapped for the dark
+scales when the system is in dark mode or `<html data-theme="dark">` is set
+(force light with `data-theme="light"`):
+
+```css
+@import "kromatika/colors.adaptive.css";
+
+.callout {
+  background: var(--kr-blue-100); /* light blue tint, or deep blue-gray in dark mode */
+  color: var(--kr-blue-900);      /* navy, or pale blue in dark mode */
+}
+```
+
+With Tailwind v4, `tailwind-adaptive.css` does the same for the utilities,
+so `bg-blue-100 text-blue-900` works in both modes without `dark:` variants:
+
+```css
+@import "tailwindcss";
+@import "kromatika/tailwind-adaptive.css";
+```
 
 ### Semantic theme (light + dark)
 
@@ -253,15 +299,27 @@ dependable: swap `blue-berry` for `raspberry` and every contrast pairing in
 your UI still holds, and the `--kr-on-*` thresholds line up (white text
 passes from 500 or 600 on every scale).
 
+Dark scales are generated from the light ones rather than picked by hand.
+Lightness follows a reversed curve; hue and chroma are read off the light
+scale at the same lightness, so each dark scale is recognisably the same
+color, with chroma reduced at the background end (50–400) so dark surfaces
+read as tinted grays:
+
+| Shade | 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Chromatic dark L | .19 | .23 | .29 | .37 | .46 | .58 | .67 | .76 | .85 | .93 |
+| Neutral dark L | .17 | .22 | .28 | .36 | .46 | .56 | .66 | .76 | .86 | .95 |
+
 ## Customizing
 
 Edit `colors.json` (hex or `oklch()` values both work), run `npm run tune`
 to snap the new shades onto the shared curves, then `npm run build` to
-regenerate every other format. Neither script has dependencies.
+regenerate every other format, dark scales included. Neither script has
+dependencies.
 
 `npm test` checks that every generated file is fresh, every shade sits on
-its curve, `on` agrees with `contrast`, and every semantic theme pairing
-passes AA. It runs in CI and before publishing.
+its curve, `on` agrees with `contrast`, every semantic theme pairing
+passes AA, and 600–900 pass AA on 50 in every light and dark scale. It runs in CI and before publishing.
 
 ## Migrating from 1.x
 

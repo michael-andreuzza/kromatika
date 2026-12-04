@@ -6,7 +6,7 @@
 // to check that the committed files are fresh.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { STEPS, parseColor, formatOklch, oklchToHex, contrast } from "./color.mjs";
+import { STEPS, parseColor, formatOklch, oklchToHex, contrast, darkScale } from "./color.mjs";
 
 export function generate() {
 
@@ -17,7 +17,7 @@ const camel = (name) => kebab(name).replace(/-(\w)/g, (_, c) => c.toUpperCase())
 const label = (name) => name.replace(/\b\w/g, (c) => c.toUpperCase());
 
 // Flatten into [{ name, kebab, camel, single: hex|null, shades: [[step, hex, oklch]] }]
-const groups = Object.entries(src).map(([name, value]) => ({
+const lightGroups = Object.entries(src).map(([name, value]) => ({
   name: label(name),
   kebab: kebab(name),
   camel: camel(name),
@@ -26,6 +26,19 @@ const groups = Object.entries(src).map(([name, value]) => ({
     ? []
     : STEPS.map((s) => { const c = parseColor(value[s]); return [s, oklchToHex(c), c]; }),
 }));
+
+// Every scale also gets a dark counterpart (blue → blue dark), derived from
+// it in color.mjs, with the same step meaning the same role on a dark page.
+const darkGroups = lightGroups.filter((g) => !g.single).map((g) => ({
+  name: `${g.name} Dark`,
+  kebab: `${g.kebab}-dark`,
+  camel: `${g.camel}Dark`,
+  light: g.kebab,
+  single: null,
+  shades: darkScale(g.shades.map(([, , c]) => c)).map((c, i) => [STEPS[i], oklchToHex(c), c]),
+}));
+
+const groups = [...lightGroups, ...darkGroups];
 
 const WHITE = "#ffffff";
 const BLACK = "#000000";
@@ -152,8 +165,7 @@ const esm = header("//") + jsBody.replace(/^const /gm, "export const ") + `\nexp
 let dts = header("//");
 dts += `export type Shade = "50" | "100" | "200" | "300" | "400" | "500" | "600" | "700" | "800" | "900";\n`;
 dts += `export type Scale = Record<Shade, string>;\n`;
-dts += `export type ScaleName = ${groups.filter((g) => !g.single).map((g) => `"${g.camel}"`).join(" | ")};\n\n`;
-dts += `export interface Colors {\n`;
+dts += `export type ScaleName = ${groups.filter((g) => !g.single).map((g) => `"${g.camel}"`).join(" | ")};\n\n`;dts += `export interface Colors {\n`;
 for (const g of groups) dts += `  ${g.camel}: ${g.single ? "string" : "Scale"};\n`;
 dts += `}\n\n`;
 dts += `/** Best text color (white or black) for each shade, by WCAG 2 contrast. */\n`;
@@ -176,12 +188,19 @@ const tokensJson = JSON.stringify(tokens, null, 2) + "\n";
 /* CONTRAST.md: full table, plus a quick-reference of AA thresholds */
 const AA = 4.5;
 let contrastMd = `# Contrast\n\nWCAG 2 contrast ratios for every shade against white and black text, and the\ntext color Kromatika recommends (\`--kr-on-*\`, \`on.*\` in JS). AA for normal\ntext is 4.5:1; AA for large text and UI components is 3:1.\n\nGenerated from colors.json by build.mjs.\n\n## Quick reference\n\nThe first shade where white text passes AA (4.5:1), and the last shade where\nblack text does.\n\n| Scale | White text from | Black text up to |\n| --- | --- | --- |\n`;
-for (const g of groups) {
+for (const g of lightGroups) {
   if (g.single) continue;
   const d = contrastData[g.kebab];
   const firstWhite = g.shades.find(([s]) => d[s].white >= AA)?.[0] ?? "—";
   const lastBlack = [...g.shades].reverse().find(([s]) => d[s].black >= AA)?.[0] ?? "—";
   contrastMd += `| ${g.name} | ${firstWhite} | ${lastBlack} |\n`;
+}
+contrastMd += `\nDark scales run the other way: the last shade where white text passes AA,\nand the first shade where black text does.\n\n| Scale | White text up to | Black text from |\n| --- | --- | --- |\n`;
+for (const g of darkGroups) {
+  const d = contrastData[g.kebab];
+  const lastWhite = [...g.shades].reverse().find(([s]) => d[s].white >= AA)?.[0] ?? "—";
+  const firstBlack = g.shades.find(([s]) => d[s].black >= AA)?.[0] ?? "—";
+  contrastMd += `| ${g.name} | ${lastWhite} | ${firstBlack} |\n`;
 }
 for (const g of groups) {
   if (g.single) continue;
@@ -270,9 +289,50 @@ for (const g of groups) {
 }
 oklchCss += onVars + `}\n`;
 
+/* colors.adaptive.css: the colors.css variable names, switched to the dark
+   scales in dark mode, so `--kr-blue-500` means the same role in both. */
+const adaptiveVars = (pickGroup, indent) => {
+  const pad = " ".repeat(indent);
+  const out = [];
+  for (const g of lightGroups) {
+    if (g.single) continue;
+    const scale = pickGroup(g);
+    out.push(`${pad}/* ${g.name} */`);
+    for (const [step, hex] of scale.shades) out.push(`${pad}--kr-${g.kebab}-${step}: ${hex};`);
+  }
+  for (const g of lightGroups) {
+    if (g.single) continue;
+    const scale = pickGroup(g);
+    for (const [step] of scale.shades) out.push(`${pad}--kr-on-${g.kebab}-${step}: ${contrastData[scale.kebab][step].on};`);
+  }
+  return out.join("\n");
+};
+const asLight = (g) => g;
+const asDark = (g) => darkGroups.find((d) => d.light === g.kebab);
+const adaptiveCss =
+  header("/*").replace("\n", " */\n") +
+  `/* Same variables as colors.css, switched to the dark scales in dark mode.\n   Follows the system theme; set data-theme="light" or "dark" on <html> to\n   force one. */\n` +
+  `:root {\n  color-scheme: light dark;\n` +
+  lightGroups.filter((g) => g.single).map((g) => `  --kr-${g.kebab}: ${g.single};`).join("\n") + "\n" +
+  `${adaptiveVars(asLight, 2)}\n}\n\n` +
+  `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n${adaptiveVars(asDark, 4)}\n  }\n}\n\n` +
+  `:root[data-theme="dark"] {\n${adaptiveVars(asDark, 2)}\n}\n`;
+
+const twAdaptive =
+  header("/*").replace("\n", " */\n") +
+  `/* Tailwind CSS v4: @import "kromatika/tailwind-adaptive.css" after tailwindcss.\n   Same utilities as tailwind.css (bg-blue-500, ...), switched to the dark\n   scales in dark mode by colors.adaptive.css. */\n` +
+  `@import "./colors.adaptive.css";\n\n@theme inline {\n` +
+  lightGroups.map((g) => g.single
+    ? `  --color-${g.kebab}: var(--kr-${g.kebab});`
+    : g.shades.map(([s]) => `  --color-${g.kebab}-${s}: var(--kr-${g.kebab}-${s});`).join("\n")
+  ).join("\n") +
+  `\n}\n`;
+
 /* ---------------------------------------------------------------- */
 
 return {
+  "colors.adaptive.css": adaptiveCss,
+  "tailwind-adaptive.css": twAdaptive,
   "colors.css": css,
   "colors.oklch.css": oklchCss,
   "colors.scss": scss,

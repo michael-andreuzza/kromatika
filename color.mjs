@@ -94,3 +94,34 @@ export const NEUTRAL_MAX_CHROMA = 0.08;
 
 export const isNeutral = (shades) => Math.max(...shades.map((c) => c.C)) < NEUTRAL_MAX_CHROMA;
 export const curveFor = (shades) => (isNeutral(shades) ? CURVE_NEUTRAL : CURVE_CHROMATIC);
+
+// Dark scales keep the role of each step rather than its lightness: 50 is
+// still the subtlest background and 900 the strongest text, only now on a
+// dark page. Lightness runs the other way; hue and chroma are read off the
+// light scale at the same lightness, so a scale keeps its character (sky is
+// still cyan where it is light and navy where it is dark). The background
+// end is damped in chroma so dark surfaces read as tinted grays.
+export const CURVE_CHROMATIC_DARK = [0.19, 0.23, 0.29, 0.37, 0.46, 0.58, 0.67, 0.76, 0.85, 0.93];
+export const CURVE_NEUTRAL_DARK   = [0.17, 0.22, 0.28, 0.36, 0.46, 0.56, 0.66, 0.76, 0.86, 0.95];
+const DARK_CHROMA = [0.25, 0.35, 0.5, 0.7, 0.9, 1, 1, 1, 1, 1];
+
+export const curveForDark = (shades) => (isNeutral(shades) ? CURVE_NEUTRAL_DARK : CURVE_CHROMATIC_DARK);
+
+// Hue and chroma of a light scale (ordered light to dark) at lightness L.
+function sampleAt(shades, L) {
+  if (L >= shades[0].L) return shades[0];
+  const last = shades[shades.length - 1];
+  if (L <= last.L) return last;
+  const i = shades.findIndex((c) => c.L < L);
+  const [a, b] = [shades[i - 1], shades[i]];
+  const t = (a.L - L) / (a.L - b.L);
+  const dh = ((b.H - a.H + 540) % 360) - 180;
+  return { C: a.C + (b.C - a.C) * t, H: (a.H + dh * t + 360) % 360 };
+}
+
+export function darkScale(shades) {
+  return curveForDark(shades).map((L, i) => {
+    const { C, H } = sampleAt(shades, L);
+    return { L, C: C * DARK_CHROMA[i], H };
+  });
+}
